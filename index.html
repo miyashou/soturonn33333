@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>沖縄あんしん家計・AI守り神（逆算アドバイス版）</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --main-blue: #005bac; --danger: #d32f2f; --safe: #2e7d32; --ai-gold: #b8860b; }
+        body { 
+            font-family: "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif; 
+            background-color: #f4f7f9; 
+            padding: 10px; 
+            font-size: 16px; 
+            line-height: 1.6; 
+            margin: 0;
+        }
+        .container { 
+            max-width: 850px; 
+            margin: 0 auto; 
+            background: white; 
+            padding: 20px; 
+            border-radius: 20px; 
+            border-top: 10px solid var(--main-blue); 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); 
+            box-sizing: border-box;
+        }
+        .hidden { display: none; }
+        .balance-card { 
+            background: var(--main-blue); 
+            color: white; 
+            padding: 20px; 
+            border-radius: 15px; 
+            text-align: center; 
+            margin-bottom: 20px; 
+        }
+        .balance-amount { font-size: clamp(32px, 8vw, 44px); font-weight: bold; display: block; }
+        .input-group { 
+            background: #fff; 
+            border: 2px solid #ddd; 
+            padding: 15px; 
+            border-radius: 15px; 
+            margin-bottom: 15px; 
+        }
+        h1 { font-size: 22px; }
+        h3 { font-size: 18px; margin-top: 0; }
+        
+        /* スマホで入力しやすくするための調整 */
+        input, textarea { 
+            width: 100%; 
+            padding: 14px; 
+            font-size: 16px; 
+            border: 2px solid #ccc; 
+            border-radius: 10px; 
+            box-sizing: border-box; 
+            margin-bottom: 10px; 
+            -webkit-appearance: none; /* iOSの内影を消す */
+        }
+        
+        .btn-main { 
+            width: 100%; 
+            padding: 16px; 
+            background: #ff8c00; 
+            color: white; 
+            border: none; 
+            border-radius: 50px; 
+            font-size: 20px; 
+            font-weight: bold; 
+            cursor: pointer; 
+            box-shadow: 0 4px 0 #cc7000; 
+            touch-action: manipulation; /* 連打によるズーム防止 */
+        }
+        .btn-main:active { transform: translateY(2px); box-shadow: 0 2px 0 #cc7000; }
+        
+        .btn-ai { 
+            width: 100%; 
+            padding: 16px; 
+            background: #2c3e50; 
+            color: #f1c40f; 
+            border: 2px solid #f1c40f; 
+            border-radius: 50px; 
+            font-size: 20px; 
+            font-weight: bold; 
+            cursor: pointer; 
+            touch-action: manipulation;
+        }
+
+        #aiAnalysisArea { 
+            display: none; 
+            background: #fffdf0; 
+            border: 4px solid var(--ai-gold); 
+            padding: 15px; 
+            border-radius: 20px; 
+            margin-top: 20px; 
+        }
+        .judge-box { text-align: center; margin-bottom: 15px; padding: 12px; border-radius: 15px; font-weight: bold; }
+        .bg-safe { background: #e8f5e9; color: var(--safe); border: 3px solid var(--safe); }
+        .bg-warn { background: #fff3e0; color: #e67e22; border: 3px solid #e67e22; }
+        .bg-danger { background: #fdeaea; color: var(--danger); border: 3px solid var(--danger); }
+        
+        .ai-text-bubble { background: white; padding: 15px; border-radius: 15px; border: 1px solid #eee; line-height: 1.7; white-space: pre-wrap; margin-bottom: 15px; font-size: 15px; }
+        
+        .target-box { background: #e3f2fd; border: 2px dashed #2196f3; padding: 15px; border-radius: 15px; margin-bottom: 15px; }
+        .target-price { font-size: clamp(20px, 6vw, 28px); color: #005bac; font-weight: bold; }
+
+        /* テーブルをスマホでスクロール可能に */
+        .table-container { width: 100%; overflow-x: auto; margin-bottom: 15px; }
+        .prediction-table { width: 100%; border-collapse: collapse; background: white; font-size: 14px; min-width: 300px; }
+        .prediction-table th, .prediction-table td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+        .highlight { background: #fff9c4; font-weight: bold; color: #d32f2f; }
+        
+        .chart-container { position: relative; height: 300px; width: 100%; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="loginSection" style="text-align:center; padding: 20px;">
+        <h2>🌴 沖縄あんしん家計守り神</h2>
+        <input type="text" id="userName" placeholder="お名前">
+        <input type="password" id="userPass" placeholder="パスワード">
+        <button class="btn-main" onclick="handleLogin()">通帳を開く</button>
+    </div>
+
+    <div id="mainSection" class="hidden">
+        <header><h1><span id="displayUserName"></span>さんの守り神</h1></header>
+
+        <div class="balance-card">
+            <span>現在の合計貯金額</span>
+            <span class="balance-amount" id="totalDisplay">0.0万円</span>
+        </div>
+
+        <div id="initialConfigArea" class="input-group hidden">
+            <h3>【最初のみ】現在の全財産を入力</h3>
+            <input type="text" id="baseSavings" inputmode="numeric" placeholder="例：三百万円">
+            <button class="btn-main" onclick="updateBaseSavings()">設定完了</button>
+        </div>
+
+        <div class="input-group">
+            <h3>① 日々の記帳（収入・支出）</h3>
+            <input type="month" id="monthInput">
+            <input type="text" id="incInput" inputmode="numeric" placeholder="今月の収入（例：20万）">
+            <input type="text" id="expInput" inputmode="numeric" placeholder="今月の支出（例：12万）">
+            <button class="btn-main" onclick="recordData()">通帳に書き込む</button>
+        </div>
+
+        <div class="input-group" style="border: 3px solid var(--ai-gold);">
+            <h3>② AI守り神に高度相談（逆算診断）</h3>
+            <textarea id="aiConsultInput" rows="4" placeholder="（例）毎月三万円を孫にあげたいさぁ。貯金を減らさないためには、月々いくら収入があればいいかね？"></textarea>
+            <button class="btn-ai" onclick="analyzeWish()">AI未来シミュレーション開始</button>
+        </div>
+
+        <div id="aiAnalysisArea">
+            <div id="judgeBox" class="judge-box">
+                <div id="judgeTitle" style="font-size: 20px;"></div>
+            </div>
+
+            <div id="targetAdvice" class="target-box"></div>
+
+            <div id="aiResponseText" class="ai-text-bubble"></div>
+            
+            <h4 style="margin-bottom: 5px;">📊 このままの支出を続けた時の残高予想</h4>
+            <div class="table-container">
+                <table class="prediction-table" id="predictionTable">
+                    <thead><tr><th>時期</th><th>累計支出額</th><th>残る貯金額</th></tr></thead>
+                    <tbody id="predictionBody"></tbody>
+                </table>
+            </div>
+
+            <div class="chart-container"><canvas id="balanceChart"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let bChart = null;
+    let currentUser = null;
+
+    function advancedParse(str) {
+        if (!str) return 0;
+        let s = str.replace(/[０-９]/g, m => String.fromCharCode(m.charCodeAt(0) - 0xFEE0));
+        const kMap = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'百':100,'千':1000,'万':10000};
+        let total = 0, currentNum = 0;
+        for (let i = 0; i < s.length; i++) {
+            let char = s[i];
+            if (!isNaN(char) && char !== " ") {
+                let numStr = ""; while(!isNaN(s[i]) || s[i] === ".") { numStr += s[i]; i++; }
+                currentNum = parseFloat(numStr); i--;
+            } else if (kMap[char]) {
+                if (char === '万') { total += (currentNum || 1) * 10000; currentNum = 0; }
+                else if (char === '千') { total += (currentNum || 1) * 1000; currentNum = 0; }
+                else if (char === '十') { total += (currentNum || 1) * 10; currentNum = 0; }
+                else { currentNum = kMap[char]; }
+            }
+        }
+        total += currentNum;
+        if (str.includes("万") && total >= 10000) total = total / 10000;
+        if (total === 0) { const match = s.match(/[+-]?(\d*\.\d+|\d+)/); total = match ? parseFloat(match[0]) : 0; }
+        return total;
+    }
+
+    function handleLogin() {
+        const name = document.getElementById('userName').value.trim();
+        const pass = document.getElementById('userPass').value.trim();
+        if(!name || !pass) return;
+        currentUser = name;
+        let data = JSON.parse(localStorage.getItem('ugpt_calc_' + name)) || { pass, base: -1, history: [] };
+        if(data.pass !== pass) return alert("パスワード不一致");
+        localStorage.setItem('ugpt_calc_' + name, JSON.stringify(data));
+        document.getElementById('loginSection').className = "hidden";
+        document.getElementById('mainSection').className = "";
+        document.getElementById('displayUserName').innerText = name;
+        checkBase(data); refresh();
+    }
+
+    function checkBase(data) { document.getElementById('initialConfigArea').className = data.base === -1 ? "input-group" : "hidden"; }
+
+    function updateBaseSavings() {
+        const val = advancedParse(document.getElementById('baseSavings').value);
+        let data = JSON.parse(localStorage.getItem('ugpt_calc_' + currentUser));
+        data.base = val;
+        localStorage.setItem('ugpt_calc_' + currentUser, JSON.stringify(data));
+        checkBase(data); refresh();
+    }
+
+    function recordData() {
+        const month = document.getElementById('monthInput').value;
+        const inc = advancedParse(document.getElementById('incInput').value);
+        const exp = advancedParse(document.getElementById('expInput').value);
+        if(!month) return alert("月を選択");
+        let data = JSON.parse(localStorage.getItem('ugpt_calc_' + currentUser));
+        data.history.push({ month, inc, exp });
+        data.history.sort((a,b) => a.month.localeCompare(b.month));
+        localStorage.setItem('ugpt_calc_' + currentUser, JSON.stringify(data));
+        refresh();
+    }
+
+    function refresh(simPoints = null, simLabels = null) {
+        const data = JSON.parse(localStorage.getItem('ugpt_calc_' + currentUser));
+        let bal = data.base === -1 ? 0 : data.base;
+        let labels = ["開始"], points = [bal];
+        let lastAvgExp = 0;
+        data.history.forEach((h) => {
+            bal += (h.inc - h.exp); labels.push(h.month); points.push(bal);
+            lastAvgExp += h.exp;
+        });
+        const avgExp = data.history.length > 0 ? lastAvgExp / data.history.length : 0;
+        document.getElementById('totalDisplay').innerText = bal.toFixed(1) + "万円";
+        
+        const ctx = document.getElementById('balanceChart').getContext('2d');
+        if(bChart) bChart.destroy();
+        bChart = new Chart(ctx, { 
+            type: 'line', 
+            data: { 
+                labels: simLabels || labels, 
+                datasets: [{ 
+                    label:'貯金残高', 
+                    data: simPoints || points, 
+                    borderColor:'#005bac', 
+                    backgroundColor: 'rgba(0, 91, 172, 0.1)',
+                    fill:true,
+                    tension: 0.3
+                }] 
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { beginAtZero: false }
+                }
+            }
+        });
+        return { bal, avgExp };
+    }
+
+    function analyzeWish() {
+        const { bal, avgExp } = refresh();
+        const query = document.getElementById('aiConsultInput').value;
+        const hopeAmt = advancedParse(query);
+        if(hopeAmt === 0) { alert("金額（例：3万円）を入力してくださいね。"); return; }
+        const isMonthly = query.includes("毎月") || query.includes("まいつき");
+
+        document.getElementById('aiAnalysisArea').style.display = "block";
+        const targetAdvice = document.getElementById('targetAdvice');
+        const pBody = document.getElementById('predictionBody');
+        const res = document.getElementById('aiResponseText');
+        
+        const requiredMonthly = avgExp + (isMonthly ? hopeAmt : 0);
+        const twoMonthInc = requiredMonthly * 2;
+
+        targetAdvice.innerHTML = `
+            <p style="margin:0; font-size:15px;">💡 <b>${currentUser}さんの「安心の条件」</b></p>
+            <p style="margin:10px 0;">貯金を1円も減らさずに、毎月${hopeAmt}万円をあげるためには...</p>
+            <div>月々の収入が <span class="target-price">${requiredMonthly.toFixed(1)}万円</span> 以上、</div>
+            <div>（または二か月で <span class="target-price">${twoMonthInc.toFixed(1)}万円</span>）あれば、</div>
+            <p style="margin-top:10px; font-weight:bold; color:var(--safe);">今の貯金を一銭も減らさずに希望を叶えられますよ！</p>
+        `;
+
+        let simLabels = ["開始"];
+        let simPoints = [];
+        const data = JSON.parse(localStorage.getItem('ugpt_calc_' + currentUser));
+        let tBal = data.base; simPoints.push(tBal);
+        data.history.forEach(h => { tBal += (h.inc - h.exp); simLabels.push(h.month); simPoints.push(tBal); });
+
+        let currentSimBal = bal;
+        let tableHtml = "";
+        for (let y = 1; y <= 5; y++) {
+            const loss = isMonthly ? hopeAmt * 12 : (y === 1 ? hopeAmt : 0);
+            currentSimBal -= loss;
+            simLabels.push(y + "年後"); simPoints.push(currentSimBal);
+            const hl = currentSimBal < 300 ? "highlight" : "";
+            tableHtml += `<tr><td>${y}年後</td><td>${(isMonthly?hopeAmt*12*y : hopeAmt).toFixed(0)}万円</td><td class="${hl}">${currentSimBal.toFixed(1)}万円</td></tr>`;
+        }
+        pBody.innerHTML = tableHtml;
+        refresh(simPoints, simLabels);
+
+        let gptText = `ハイサイ！具体的な数字で考えてみましょうね。\n\n`;
+        gptText += `今の${currentUser}さんの平均的な生活費（月${avgExp.toFixed(1)}万円）に、今回の${hopeAmt}万円を足すと、月々${requiredMonthly.toFixed(1)}万円の収入があれば家計はトントン（±0）になります。\n\n`;
+        
+        if (bal >= 300 && currentSimBal >= 300) {
+            gptText += `今の貯金にゆとりがあるので、収入がこれ以下でも5年以上は全く問題ありません。ゆったり構えて大丈夫ですよ。`;
+        } else {
+            gptText += `もし今の収入がこれより少ない場合は、少しずつ貯金が減っていくことになります。表の「5年後」の数字を見て、これくらいなら減っても大丈夫、と思える範囲で進めていきましょうね。`;
+        }
+        res.innerText = gptText;
+        document.getElementById('judgeTitle').innerText = "未来の条件が整いました";
+        document.getElementById('judgeBox').className = "judge-box bg-safe";
+        
+        // 解析エリアまでスムーズにスクロール
+        setTimeout(() => {
+            document.getElementById('aiAnalysisArea').scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+    }
+</script>
+</body>
+</html>
